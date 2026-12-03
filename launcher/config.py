@@ -7,8 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pygame
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = ROOT / "games.json"
+
+DISPLAY_FALLBACK = (1280, 720)
+DISPLAY_CAP = (1920, 1080)
 
 
 @dataclass
@@ -34,12 +39,19 @@ class GameEntry:
 class Settings:
     games_dir: Path
     update_interval_sec: int = 180
-    width: int = 1280
-    height: int = 720
+    # 0 means auto-detect the desktop size (capped at 1920×1080).
+    width: int = 0
+    height: int = 0
     launcher_repo: str = ""
     launcher_branch: str = "main"
     include_system_tiles: bool = True
     show_tv_tile: bool = False
+    # Original games.json values, 0 = auto. Kept so display can be re-resolved
+    # after a game returns, without treating the last resolved size as explicit.
+    configured_width: int = 0
+    configured_height: int = 0
+    # Set by apply_display_size: SCALED only when we cap below the desktop size.
+    use_scaled: bool = False
 
 
 @dataclass
@@ -61,20 +73,89 @@ def _setup_list(v: Any) -> list[str]:
     return [str(x) for x in v]
 
 
+def parse_dimension(value: Any) -> int:
+    """Return 0 for auto, otherwise a positive pixel size."""
+    if value is None:
+        return 0
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"", "auto", "0"}:
+            return 0
+        return int(text)
+    return int(value)
+
+
+def detect_desktop_size() -> tuple[int, int] | None:
+    """Best-effort native desktop size, before set_mode is called."""
+    try:
+        sizes = pygame.display.get_desktop_sizes()
+        if sizes:
+            w, h = int(sizes[0][0]), int(sizes[0][1])
+            if w > 0 and h > 0:
+                return w, h
+    except (pygame.error, AttributeError, TypeError, IndexError, ValueError):
+        pass
+    try:
+        info = pygame.display.Info()
+        w, h = int(info.current_w), int(info.current_h)
+        if w > 0 and h > 0:
+            return w, h
+    except (pygame.error, AttributeError, TypeError, ValueError):
+        pass
+    return None
+
+
+def resolve_display_size(
+    width: int,
+    height: int,
+    *,
+    allow_scaled: bool = True,
+) -> tuple[int, int, bool]:
+    """Honour explicit pixel sizes. If either side is 0 (auto), detect the
+    desktop, cap at 1920×1080, and request SCALED only when the desktop is
+    larger than that cap (4K is then an exact 2× integer scale). Fall back
+    to 1280×720 if detection fails."""
+    if width > 0 and height > 0:
+        return int(width), int(height), False
+    desk = detect_desktop_size()
+    if desk is None:
+        return DISPLAY_FALLBACK[0], DISPLAY_FALLBACK[1], False
+    dw, dh = desk
+    if dw > DISPLAY_CAP[0] or dh > DISPLAY_CAP[1]:
+        return DISPLAY_CAP[0], DISPLAY_CAP[1], bool(allow_scaled)
+    return dw, dh, False
+
+
+def apply_display_size(settings: Settings, *, allow_scaled: bool = True) -> None:
+    """Write the resolved render size onto settings.width/height."""
+    w, h, use_scaled = resolve_display_size(
+        settings.configured_width,
+        settings.configured_height,
+        allow_scaled=allow_scaled,
+    )
+    settings.width = w
+    settings.height = h
+    settings.use_scaled = use_scaled
+
+
 def load_config(path: Path | None = None) -> Config:
     cfg_path = Path(path) if path else DEFAULT_CONFIG
     with open(cfg_path, encoding="utf-8") as f:
         raw: dict[str, Any] = json.load(f)
     s = raw.get("settings", {})
+    width = parse_dimension(s.get("width", "auto"))
+    height = parse_dimension(s.get("height", "auto"))
     settings = Settings(
         games_dir=_expand(s.get("games_dir", "~/games")),
         update_interval_sec=int(s.get("update_interval_sec", 180)),
-        width=int(s.get("width", 1280)),
-        height=int(s.get("height", 720)),
+        width=width,
+        height=height,
         launcher_repo=str(s.get("launcher_repo", "")),
         launcher_branch=str(s.get("launcher_branch", "main")),
         include_system_tiles=bool(s.get("include_system_tiles", True)),
         show_tv_tile=bool(s.get("show_tv_tile", False)),
+        configured_width=width,
+        configured_height=height,
     )
     games: list[GameEntry] = []
     for g in raw.get("games", []):

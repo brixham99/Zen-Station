@@ -11,7 +11,7 @@ from pathlib import Path
 import pygame
 
 from . import __version__
-from .config import ROOT, load_config
+from .config import ROOT, apply_display_size, load_config
 from .controllers import (
     ACT_BACK,
     ACT_CONFIRM,
@@ -60,21 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     pygame.font.init()
     clear_font_cache()
     pygame.display.set_caption("Zen Station")
-    flags = 0
-    if args.windowed:
-        flags = 0
-    elif args.fullscreen or not args.windowed:
-        # On the Pi we want fullscreen scaled; windowed only when asked
-        if not args.screenshot and not args.once and not os.environ.get("SDL_VIDEODRIVER") == "dummy":
-            flags = pygame.FULLSCREEN | pygame.SCALED
-        else:
-            flags = 0
-    # Screenshots / dummy: always plain window size
-    if args.screenshot or args.once or os.environ.get("SDL_VIDEODRIVER") == "dummy":
-        flags = 0
-        args.windowed = True
-
-    screen = pygame.display.set_mode((config.settings.width, config.settings.height), flags)
+    screen = _open_screen(config, args)
     clock = pygame.time.Clock()
 
     hub = ControllerHub()
@@ -328,13 +314,40 @@ def _suspend_display() -> None:
     pygame.display.quit()
 
 
+def _headless(args) -> bool:
+    return bool(
+        args.screenshot
+        or args.once
+        or os.environ.get("SDL_VIDEODRIVER") == "dummy"
+    )
+
+
+def _open_screen(config, args):
+    """Open the window at the resolved native size.
+
+    Auto (the default) uses the desktop size, capped at 1920×1080. SCALED is
+    only used when the desktop is larger than that cap, so a 4K telly is an
+    exact 2× integer scale. Explicit width/height in games.json are honoured.
+    Games open their own displays and are not affected.
+    """
+    if _headless(args):
+        args.windowed = True
+    windowed = bool(args.windowed)
+    apply_display_size(config.settings, allow_scaled=not windowed)
+    flags = 0
+    if not windowed:
+        flags = pygame.FULLSCREEN
+        if config.settings.use_scaled:
+            flags |= pygame.SCALED
+    return pygame.display.set_mode(
+        (config.settings.width, config.settings.height), flags
+    )
+
+
 def _resume_display(screen_holder, config, args) -> None:
     pygame.display.init()
-    flags = 0
-    if not args.windowed and os.environ.get("SDL_VIDEODRIVER") != "dummy":
-        flags = pygame.FULLSCREEN | pygame.SCALED
-    screen = pygame.display.set_mode((config.settings.width, config.settings.height), flags)
     pygame.display.set_caption("Zen Station")
+    screen = _open_screen(config, args)
     # Drop any key/quit events left over from the game (e.g. its Esc or window close)
     pygame.event.clear()
     return screen

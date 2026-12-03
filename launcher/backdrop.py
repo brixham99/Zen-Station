@@ -70,6 +70,8 @@ def build_night_backdrop(w: int, h: int, seed: int = 42) -> pygame.Surface:
     pts.append((w, h))
     pygame.draw.polygon(sil, (4, 5, 10, 240), pts)
 
+    sx = w / 1280.0
+    sy = h / 720.0
     roofs = [
         (70, 64, 46),
         (200, 84, 60),
@@ -78,7 +80,8 @@ def build_night_backdrop(w: int, h: int, seed: int = 42) -> pygame.Surface:
         (960, 52, 44),
         (1120, 70, 52),
     ]
-    for rx, rw, rh in roofs:
+    for rx0, rw0, rh0 in roofs:
+        rx, rw, rh = int(rx0 * sx), int(rw0 * sx), int(rh0 * sy)
         top_y = base_y - rh + int(5 * math.sin(rx * 0.01))
         pygame.draw.rect(sil, (4, 5, 10, 250), (rx, top_y, rw, h - top_y))
         pygame.draw.polygon(
@@ -152,7 +155,8 @@ def build_metal_backdrop(w: int, h: int, seed: int = 7) -> pygame.Surface:
         d = d - d0 if np.cos(a) + np.sin(a) > 0 else d - (off * w * np.cos(a))
         shade += np.where(d > 0, sh, 0.0)
         # bevel: dark groove with a lit edge 2 px further on
-        seams += -26.0 * np.exp(-(d / 1.6) ** 2) + 14.0 * np.exp(-((d - 3.0) / 1.4) ** 2)
+        seam = max(1.0, h / 720.0)
+        seams += -26.0 * np.exp(-(d / (1.6 * seam)) ** 2) + 14.0 * np.exp(-((d - 3.0 * seam) / (1.4 * seam)) ** 2)
     lum += shade * 0.8 + seams
 
     # Diagonal sheen sweeping across, like light on steel
@@ -182,15 +186,21 @@ def build_metal_backdrop(w: int, h: int, seed: int = 7) -> pygame.Surface:
     except pygame.error:
         pass
 
-    # Rivets along the bottom band and in two corners
-    def rivet(x: int, y: int) -> None:
-        pygame.draw.circle(surf, (22, 23, 26), (x + 1, y + 1), 4)
-        pygame.draw.circle(surf, (78, 80, 86), (x, y), 4)
-        pygame.draw.circle(surf, (120, 122, 128), (x - 1, y - 1), 2)
+    # Rivets along the bottom band and in two corners (sized from the 720p design)
+    s = h / 720.0
 
+    def sp(n: float) -> int:
+        return max(1, int(round(n * s)))
+
+    def rivet(x: int, y: int) -> None:
+        pygame.draw.circle(surf, (22, 23, 26), (x + sp(1), y + sp(1)), sp(4))
+        pygame.draw.circle(surf, (78, 80, 86), (x, y), sp(4))
+        pygame.draw.circle(surf, (120, 122, 128), (x - sp(1), y - sp(1)), sp(2))
+
+    inset = sp(24)
     ry = band_top + (h - band_top) // 2
-    for x in (24, w - 24):
+    for x in (inset, w - inset):
         rivet(x, ry)
-    for x, y in ((24, 24), (w - 24, 24)):
+    for x, y in ((inset, inset), (w - inset, inset)):
         rivet(x, y)
     return surf

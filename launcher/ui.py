@@ -10,7 +10,7 @@ from .backdrop import build_backdrop
 from .config import Config, GameEntry
 from .controllers import PadHints, format_hints
 from .launch import kodi_available
-from .thumbnails import TILE_H, TILE_W, load_tile, name_card
+from .thumbnails import load_tile, name_card
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 OPTICA_LOGO = ASSETS / "optica.png"
@@ -62,17 +62,28 @@ class HomeScreen:
         self.config = config
         self.w = config.settings.width
         self.h = config.settings.height
+        self.s = self.h / 720.0 if self.h else 1.0
+        self.tile_w = self._s(248)
+        self.tile_h = self._s(140)
+        self.gap = self._s(self.GAP)
+        self.row_y = self._s(self.ROW_Y)
+        self.side_margin = self._s(self.SIDE_MARGIN)
+        self.name_y_offset = self._s(NAME_Y_OFFSET)
         self.clock_fn = clock_fn
         self.backdrop = build_backdrop(self.w, self.h)
         self.state = UIState()
         self.tiles: list[Tile] = []
-        self._font_title = pygame.font.SysFont("dejavusans", 54, bold=True)
-        self._font_name = pygame.font.SysFont("dejavusans", 24, bold=True)
-        self._font_small = pygame.font.SysFont("dejavusans", 20)
-        self._font_badge = pygame.font.SysFont("dejavusans", 16, bold=True)
-        self._font_hint = pygame.font.SysFont("dejavusans", 22)
+        self._font_title = pygame.font.SysFont("dejavusans", self._s(54), bold=True)
+        self._font_name = pygame.font.SysFont("dejavusans", self._s(24), bold=True)
+        self._font_small = pygame.font.SysFont("dejavusans", self._s(20))
+        self._font_badge = pygame.font.SysFont("dejavusans", self._s(16), bold=True)
+        self._font_hint = pygame.font.SysFont("dejavusans", self._s(22))
         self._logo = self._load_logo()
         self.reload_tiles()
+
+    def _s(self, n: float) -> int:
+        """Scale a 720p design pixel to the current height."""
+        return max(1, int(round(n * self.s)))
 
     def _load_logo(self) -> pygame.Surface | None:
         if not OPTICA_LOGO.is_file():
@@ -85,7 +96,7 @@ class HomeScreen:
                 pass
         except pygame.error:
             return None
-        target_h = max(48, int(round(self.LOGO_H * self.h / 720)))
+        target_h = self._s(self.LOGO_H)
         if img.get_height() != target_h:
             tw = max(1, int(round(img.get_width() * target_h / img.get_height())))
             # Halve in steps first: a single big smoothscale reduction aliases.
@@ -100,7 +111,7 @@ class HomeScreen:
         games_dir = self.config.settings.games_dir
         tiles: list[Tile] = []
         for g in self.config.games:
-            img = load_tile(g, games_dir)
+            img = load_tile(g, games_dir, size=(self.tile_w, self.tile_h), font_size=self._s(36))
             tiles.append(
                 Tile(
                     id=g.id,
@@ -117,7 +128,7 @@ class HomeScreen:
             if self.config.settings.show_tv_tile:
                 # TV / Kodi
                 has_kodi = kodi_available()
-                tv_img = name_card("TV")
+                tv_img = name_card("TV", size=(self.tile_w, self.tile_h), font_size=self._s(36))
                 if not has_kodi:
                     tv_img = tv_img.copy()
                     shade = pygame.Surface(tv_img.get_size(), pygame.SRCALPHA)
@@ -137,7 +148,7 @@ class HomeScreen:
                     id=POWER_ID,
                     name="Power off",
                     kind="action",
-                    image=name_card("Power off"),
+                    image=name_card("Power off", size=(self.tile_w, self.tile_h), font_size=self._s(36)),
                     enabled=True,
                 )
             )
@@ -178,15 +189,15 @@ class HomeScreen:
         self.state.message_until = self.clock_fn() / 1000.0 + seconds
 
     def _slot_w(self) -> float:
-        return TILE_W + self.GAP
+        return self.tile_w + self.gap
 
     def _content_width(self) -> float:
         if not self.tiles:
             return 0.0
-        return len(self.tiles) * self._slot_w() - self.GAP
+        return len(self.tiles) * self._slot_w() - self.gap
 
     def _all_fit(self) -> bool:
-        return self._content_width() <= (self.w - 2 * self.SIDE_MARGIN)
+        return self._content_width() <= (self.w - 2 * self.side_margin)
 
     def _ensure_visible(self) -> None:
         """Keep selection on-screen with side margins; centre the row when it fits."""
@@ -196,13 +207,13 @@ class HomeScreen:
         slot = self._slot_w()
         content = self._content_width()
         # Extra pad so a scaled-up selected tile never kisses the screen edge
-        scale_pad = int(TILE_W * (self.TILE_SCALE_SEL - 1.0) / 2) + 8
-        margin = self.SIDE_MARGIN + scale_pad
+        scale_pad = int(self.tile_w * (self.TILE_SCALE_SEL - 1.0) / 2) + self._s(8)
+        margin = self.side_margin + scale_pad
         avail = self.w - 2 * margin
         if content <= avail:
             self.state.scroll_x = -(self.w - content) / 2
             return
-        selected_centre = self.state.selected * slot + TILE_W / 2
+        selected_centre = self.state.selected * slot + self.tile_w / 2
         ideal = selected_centre - self.w / 2
         max_scroll = content - self.w + margin
         min_scroll = -margin
@@ -215,41 +226,41 @@ class HomeScreen:
         screen.blit(self.backdrop, (0, 0))
 
         title = self._font_title.render("Zen Station", True, (245, 235, 210))
-        screen.blit(title, ((self.w - title.get_width()) // 2, 42))
-        sub_y = 104
+        screen.blit(title, ((self.w - title.get_width()) // 2, self._s(42)))
+        sub_y = self._s(104)
         for line in ("Anderson Family - Gaming Creations", "\u00a9 2026 - Made in England"):
             sub = self._font_small.render(line, True, (180, 170, 150))
             screen.blit(sub, ((self.w - sub.get_width()) // 2, sub_y))
-            sub_y += sub.get_height() + 2
+            sub_y += sub.get_height() + self._s(2)
 
         if self._logo:
-            lx = int(round(self.LOGO_MARGIN_X * self.w / 1280))
-            ly = int(round(self.LOGO_MARGIN_Y * self.h / 720))
+            lx = self._s(self.LOGO_MARGIN_X)
+            ly = self._s(self.LOGO_MARGIN_Y)
             # Keep clear of the centred title; skip rather than overlap.
             title_left = (self.w - title.get_width()) // 2
-            if lx + self._logo.get_width() + 24 <= title_left:
+            if lx + self._logo.get_width() + self._s(24) <= title_left:
                 screen.blit(self._logo, (lx, ly))
 
-        base_y = self.ROW_Y
+        base_y = self.row_y
         # Fixed name baseline so selected scale doesn't push labels down
         # Shared baseline below the *scaled* selected height so every label shares one line
-        name_y = base_y + int(TILE_H * self.TILE_SCALE_SEL) + NAME_Y_OFFSET
+        name_y = base_y + int(self.tile_h * self.TILE_SCALE_SEL) + self.name_y_offset
 
         for i, tile in enumerate(self.tiles):
             selected = i == self.state.selected
             scale = self.TILE_SCALE_SEL if selected else 1.0
-            tw, th = int(TILE_W * scale), int(TILE_H * scale)
+            tw, th = int(self.tile_w * scale), int(self.tile_h * scale)
             # Centre larger selected tile on its slot
             slot_x = self._tile_x(i)
             rect = pygame.Rect(
-                int(slot_x - (tw - TILE_W) / 2),
-                base_y + (TILE_H - th) // 2,
+                int(slot_x - (tw - self.tile_w) / 2),
+                base_y + (self.tile_h - th) // 2,
                 tw,
                 th,
             )
 
             # Skip if fully off-screen (with a little margin)
-            if rect.right < -40 or rect.left > self.w + 40:
+            if rect.right < -self._s(40) or rect.left > self.w + self._s(40):
                 continue
 
             img = tile.image or name_card(tile.name)
@@ -258,7 +269,7 @@ class HomeScreen:
 
             # Fade tiles that sit partially off the edge (carousel feel)
             fade = 255
-            edge = self.SIDE_MARGIN + 24
+            edge = self.side_margin + self._s(24)
             if rect.centerx < edge:
                 fade = int(255 * max(0.20, rect.centerx / edge))
             elif rect.centerx > self.w - edge:
@@ -267,14 +278,14 @@ class HomeScreen:
                 img = img.copy()
                 img.set_alpha(fade)
 
-            shadow = pygame.Surface((tw + 8, th + 8), pygame.SRCALPHA)
+            shadow = pygame.Surface((tw + self._s(8), th + self._s(8)), pygame.SRCALPHA)
             shadow.fill((0, 0, 0, 70 if selected else 50))
-            screen.blit(shadow, (rect.x + 5, rect.y + 7))
+            screen.blit(shadow, (rect.x + self._s(5), rect.y + self._s(7)))
 
             screen.blit(img, rect.topleft)
             border_col = (255, 210, 110) if selected else (90, 85, 75)
-            width = 4 if selected else 2
-            pygame.draw.rect(screen, border_col, rect, width, border_radius=12)
+            width = self._s(4) if selected else self._s(2)
+            pygame.draw.rect(screen, border_col, rect, width, border_radius=self._s(12))
 
             if not tile.enabled:
                 dim = pygame.Surface((tw, th), pygame.SRCALPHA)
@@ -283,22 +294,22 @@ class HomeScreen:
 
             if tile.update_available:
                 badge = self._font_badge.render("Update available", True, (20, 20, 20))
-                bw, bh = badge.get_width() + 16, badge.get_height() + 8
-                br = pygame.Rect(rect.right - bw - 8, rect.top + 8, bw, bh)
-                pygame.draw.rect(screen, (255, 200, 70), br, border_radius=8)
-                screen.blit(badge, (br.x + 8, br.y + 4))
+                bw, bh = badge.get_width() + self._s(16), badge.get_height() + self._s(8)
+                br = pygame.Rect(rect.right - bw - self._s(8), rect.top + self._s(8), bw, bh)
+                pygame.draw.rect(screen, (255, 200, 70), br, border_radius=self._s(8))
+                screen.blit(badge, (br.x + self._s(8), br.y + self._s(4)))
             elif getattr(tile, "up_to_date_until", 0.0) > self.clock_fn() / 1000.0:
                 badge = self._font_badge.render("Up to date", True, (255, 255, 255))
-                bw, bh = badge.get_width() + 16, badge.get_height() + 8
-                br = pygame.Rect(rect.right - bw - 8, rect.top + 8, bw, bh)
-                pygame.draw.rect(screen, (70, 110, 160), br, border_radius=8)
-                screen.blit(badge, (br.x + 8, br.y + 4))
+                bw, bh = badge.get_width() + self._s(16), badge.get_height() + self._s(8)
+                br = pygame.Rect(rect.right - bw - self._s(8), rect.top + self._s(8), bw, bh)
+                pygame.draw.rect(screen, (70, 110, 160), br, border_radius=self._s(8))
+                screen.blit(badge, (br.x + self._s(8), br.y + self._s(4)))
             elif getattr(tile, "just_updated", False):
                 badge = self._font_badge.render("Updated", True, (255, 255, 255))
-                bw, bh = badge.get_width() + 16, badge.get_height() + 8
-                br = pygame.Rect(rect.right - bw - 8, rect.top + 8, bw, bh)
-                pygame.draw.rect(screen, (46, 160, 67), br, border_radius=8)
-                screen.blit(badge, (br.x + 8, br.y + 4))
+                bw, bh = badge.get_width() + self._s(16), badge.get_height() + self._s(8)
+                br = pygame.Rect(rect.right - bw - self._s(8), rect.top + self._s(8), bw, bh)
+                pygame.draw.rect(screen, (46, 160, 67), br, border_radius=self._s(8))
+                screen.blit(badge, (br.x + self._s(8), br.y + self._s(4)))
 
             name_col = (250, 240, 220) if selected else (170, 160, 145)
             name = self._font_name.render(tile.name, True, name_col)
@@ -308,7 +319,7 @@ class HomeScreen:
 
         # Dots only when the row needs scrolling
         if not self._all_fit() and len(self.tiles) > 1:
-            self._draw_scroll_hint(screen, name_y + 36)
+            self._draw_scroll_hint(screen, name_y + self._s(36))
 
         msg = status_msg
         now = self.clock_fn() / 1000.0
@@ -318,41 +329,42 @@ class HomeScreen:
             self.state.message = ""
         if msg:
             banner = self._font_hint.render(msg, True, (240, 230, 200))
-            bg = pygame.Surface((banner.get_width() + 28, banner.get_height() + 14), pygame.SRCALPHA)
+            bg = pygame.Surface((banner.get_width() + self._s(28), banner.get_height() + self._s(14)), pygame.SRCALPHA)
             bg.fill((20, 16, 12, 180))
             bx = (self.w - bg.get_width()) // 2
-            by = self.h - 110
+            by = self.h - self._s(110)
             screen.blit(bg, (bx, by))
-            screen.blit(banner, (bx + 14, by + 7))
+            screen.blit(banner, (bx + self._s(14), by + self._s(7)))
 
         hint = format_hints(hints)
         hint_s = self._font_hint.render(hint, True, (160, 150, 135))
-        screen.blit(hint_s, ((self.w - hint_s.get_width()) // 2, self.h - 48))
+        screen.blit(hint_s, ((self.w - hint_s.get_width()) // 2, self.h - self._s(48)))
 
         if self.state.confirm_power:
             self._draw_confirm(screen, hints)
 
     def _draw_scroll_hint(self, screen: pygame.Surface, dot_y: int) -> None:
         n = len(self.tiles)
-        total_w = n * 14
+        step = self._s(14)
+        total_w = n * step
         x0 = (self.w - total_w) // 2
         for i in range(n):
             col = (255, 210, 110) if i == self.state.selected else (80, 75, 65)
-            pygame.draw.circle(screen, col, (x0 + i * 14 + 5, dot_y), 4)
+            pygame.draw.circle(screen, col, (x0 + i * step + self._s(5), dot_y), self._s(4))
 
     def _draw_confirm(self, screen: pygame.Surface, hints: PadHints) -> None:
         overlay = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
         overlay.fill((0, 0, 0, 160))
         screen.blit(overlay, (0, 0))
-        box_w, box_h = 560, 220
+        box_w, box_h = self._s(560), self._s(220)
         box = pygame.Rect((self.w - box_w) // 2, (self.h - box_h) // 2, box_w, box_h)
-        pygame.draw.rect(screen, (36, 28, 22), box, border_radius=16)
-        pygame.draw.rect(screen, (255, 210, 110), box, 3, border_radius=16)
+        pygame.draw.rect(screen, (36, 28, 22), box, border_radius=self._s(16))
+        pygame.draw.rect(screen, (255, 210, 110), box, self._s(3), border_radius=self._s(16))
         q = self._font_name.render("Power off the Pi?", True, (245, 235, 210))
-        screen.blit(q, (box.centerx - q.get_width() // 2, box.y + 48))
+        screen.blit(q, (box.centerx - q.get_width() // 2, box.y + self._s(48)))
         a = self._font_hint.render(
             f"{hints.confirm}: yes, power off     {hints.back}: cancel",
             True,
             (200, 190, 170),
         )
-        screen.blit(a, (box.centerx - a.get_width() // 2, box.y + 120))
+        screen.blit(a, (box.centerx - a.get_width() // 2, box.y + self._s(120)))

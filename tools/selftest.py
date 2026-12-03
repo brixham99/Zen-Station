@@ -41,7 +41,15 @@ def base_games(games_dir: Path) -> dict:
     return raw
 
 
-def write_config(path: Path, games_dir: Path, *, extras: list | None = None, system: bool = False) -> None:
+def write_config(
+    path: Path,
+    games_dir: Path,
+    *,
+    extras: list | None = None,
+    system: bool = False,
+    width: int = 1280,
+    height: int = 720,
+) -> None:
     """Write a games.json. Normal shots: 4 games only. system=True adds TV/Power/Exit via UI always —
     the UI always appends system tiles, so for '4 games only' screenshots we use a HomeScreen
     subclass... Actually UI always adds system tiles. For shots that should show only 4 game
@@ -51,6 +59,9 @@ def write_config(path: Path, games_dir: Path, *, extras: list | None = None, sys
     if extras:
         raw["games"] = list(raw["games"]) + extras
     raw["settings"]["include_system_tiles"] = system
+    # Pin an explicit size so auto-detect cannot change self-test shots.
+    raw["settings"]["width"] = width
+    raw["settings"]["height"] = height
     path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
 
@@ -179,7 +190,17 @@ def main() -> int:
             ["--select", "0", "--fake-pad", "xbox"],
         )
 
-        run_shot("zen_hs_launcher_tile.png", cfg_normal, ["--select", "4", "--fake-pad", "xbox"])
+        shot_720 = run_shot("zen_hs_launcher_tile.png", cfg_normal, ["--select", "4", "--fake-pad", "xbox"])
+        im = pygame.image.load(str(shot_720))
+        assert im.get_size() == (1280, 720), im.get_size()
+
+        cfg_1080 = tmp_path / "games_1080.json"
+        write_config(cfg_1080, games_dir, system=False, width=1920, height=1080)
+        shot_1080 = run_shot("zen_launcher_1080.png", cfg_1080, ["--select", "4", "--fake-pad", "xbox"])
+        im = pygame.image.load(str(shot_1080))
+        assert im.get_size() == (1920, 1080), im.get_size()
+        print("1080 layout shot ok")
+
         test_setup_field()
 
         test_navigation(cfg_many)

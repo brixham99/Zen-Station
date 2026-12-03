@@ -6,8 +6,9 @@ A controller-driven home screen for a Raspberry Pi 5 plugged into the telly.
 Pick Daleks in Hedges, Haunted Mansion, Moon Sweeper, Courtyard or Hide and Seek (Beta), update them
 from GitHub, or open Kodi for TV.
 
-British English on screen. Native draw size is 1280×720, full-screen scaled on
-the Pi.
+British English on screen. The launcher draws at the telly’s native resolution,
+capped at 1920×1080 (a 4K set is then an exact 2× scale). Games keep their own
+window sizes.
 
 ## What you need
 
@@ -156,9 +157,11 @@ Circle** goes back to the title, **A / Cross** starts.
 
 ## Caveats on the Pi 5
 
-- Full screen uses `pygame.FULLSCREEN | pygame.SCALED` at 1280×720. On Wayland
-  (labwc) a first boot may need one logout/login if the autostart entry is
-  added while already logged in.
+- Full screen uses the desktop’s native size, capped at 1920×1080. `SCALED` is
+  only used when the set is larger than that cap (so 4K is an exact 2× scale).
+  Set `width` / `height` in `games.json` to pin a size, or `"auto"` (the default)
+  to detect it. On Wayland (labwc) a first boot may need one logout/login if the
+  autostart entry is added while already logged in.
 - Haunted Mansion draws at **1280×800**; the others are **1280×720**. The TV
   will letterbox or the desktop will scale — both are fine.
 - Dreamlo leaderboards talk plain HTTP; fine on the Pi, awkward for any future

@@ -2,8 +2,8 @@
   "settings": {
     "games_dir": "~/games",
     "update_interval_sec": 180,
-    "width": 1280,
-    "height": 720,
+    "width": "auto",
+    "height": "auto",
     "launcher_repo": "https://github.com/brixham99/Zen-Station.git",
     "launcher_branch": "main"
   },
@@ -52,7 +52,10 @@
       "entry": "game.py",
       "folder": "Hide-and-Seek",
       "thumbnail": "assets/thumbnails/hide-and-seek.png",
-      "setup": ["zenbuild.py", "--background"]
+      "setup": [
+        "zenbuild.py",
+        "--background"
+      ]
     }
   ]
 }
