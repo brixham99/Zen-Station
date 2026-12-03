@@ -88,6 +88,10 @@ class HomeScreen:
         target_h = max(48, int(round(self.LOGO_H * self.h / 720)))
         if img.get_height() != target_h:
             tw = max(1, int(round(img.get_width() * target_h / img.get_height())))
+            # Halve in steps first: a single big smoothscale reduction aliases.
+            while img.get_height() >= target_h * 2:
+                img = pygame.transform.smoothscale(
+                    img, (max(1, img.get_width() // 2), img.get_height() // 2))
             img = pygame.transform.smoothscale(img, (tw, target_h))
         return img
 
