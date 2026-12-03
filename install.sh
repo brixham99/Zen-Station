@@ -34,6 +34,7 @@ need_sudo apt-get install -y \
   libsdl2-mixer-2.0-0 \
   libsdl2-ttf-2.0-0 \
   libatlas3-base \
+  v4l-utils \
   || true
 
 echo "--- Python venv ---"
@@ -110,6 +111,9 @@ echo "--- Steady HDMI sound ---"
 bash "$ROOT/tools/hdmi_audio.sh" || true
 bash "$ROOT/tools/hdmi_boot.sh" || true
 
+echo "--- HDMI-CEC (TV power) ---"
+bash "$ROOT/tools/install_cec.sh" || true
+
 echo "--- Autostart (desktop session) ---"
 # Raspberry Pi OS Bookworm uses labwc (Wayland) or wayfire; both honour
 # ~/.config/autostart/*.desktop via xdg / the desktop portal.
@@ -145,4 +149,6 @@ echo "Reboot to start Zen Station automatically on the desktop,"
 echo "or run:  zen-station --windowed"
 echo
 echo "Optional TV apps:  sudo apt install kodi"
-echo "Controller tip: plug in the wired Xbox pad before launching."
+echo "Controller tip: the Xbox pad can be wired or Bluetooth (xpadneo)."
+echo "HDMI-CEC: enable Anynet+ / SimpLink / Bravia Sync on the TV (a non-ARC port is fine)."
+echo "After a git pull, re-run ./install.sh once so the CEC udev hook is installed."

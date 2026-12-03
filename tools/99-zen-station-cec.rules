@@ -1,0 +1,9 @@
+# Wake the TV over HDMI-CEC when an Xbox (or other Microsoft) pad appears.
+# One pad can create several event nodes, so the service itself debounces.
+# TAG+="systemd" plus SYSTEMD_WANTS starts a oneshot without blocking udev.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{idVendor}=="045e", TAG+="systemd", ENV{SYSTEMD_WANTS}="zen-station-cec-wake.service"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{name}=="*xbox*", TAG+="systemd", ENV{SYSTEMD_WANTS}="zen-station-cec-wake.service"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{name}=="*Xbox*", TAG+="systemd", ENV{SYSTEMD_WANTS}="zen-station-cec-wake.service"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{name}=="*X-Box*", TAG+="systemd", ENV{SYSTEMD_WANTS}="zen-station-cec-wake.service"
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", ATTRS{name}=="*x-box*", TAG+="systemd", ENV{SYSTEMD_WANTS}="zen-station-cec-wake.service"
+

@@ -2,7 +2,8 @@
 # Steadier HDMI link on the Pi 5 (needs one reboot after it first changes anything):
 #  - vc4.force_hotplug=1      : keep HDMI 0 "connected" through the TV's signal blips
 #  - video=HDMI-A-1:1920x1080@60 : 1080p60 instead of 4K, far less demanding on the cable
-#  - hdmi_ignore_cec_init=1   : don't send the TV the "switch to me" message at boot
+#  - hdmi_ignore_cec_init=1   : don't send the TV the "switch to me" message at boot.
+#    Userspace HDMI-CEC (tools/cec_tv.py) is the intended wake path when a pad connects.
 # Uses passwordless sudo if available and never prompts. Backs files up once.
 set -u
 BOOT="${ZS_BOOT_DIR:-/boot/firmware}"

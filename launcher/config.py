@@ -52,6 +52,9 @@ class Settings:
     configured_height: int = 0
     # Set by apply_display_size: SCALED only when we cap below the desktop size.
     use_scaled: bool = False
+    # When True, Power off stands the TV down over HDMI-CEC and the Pi stays on.
+    # A connecting Xbox pad (or a button press after standby) wakes the set.
+    cec_tv_control: bool = True
 
 
 @dataclass
@@ -71,6 +74,14 @@ def _setup_list(v: Any) -> list[str]:
     if isinstance(v, str):
         return v.split()
     return [str(x) for x in v]
+
+
+def parse_bool(value: Any, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def parse_dimension(value: Any) -> int:
@@ -156,6 +167,7 @@ def load_config(path: Path | None = None) -> Config:
         show_tv_tile=bool(s.get("show_tv_tile", False)),
         configured_width=width,
         configured_height=height,
+        cec_tv_control=parse_bool(s.get("cec_tv_control"), True),
     )
     games: list[GameEntry] = []
     for g in raw.get("games", []):

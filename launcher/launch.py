@@ -58,7 +58,44 @@ def launch_kodi(while_waiting=None) -> int:
     return _run([cmd], env=env, while_waiting=while_waiting)
 
 
-def power_off() -> None:
+def _cec_mod():
+    """Load tools/cec_tv.py without pulling pygame (or failing if it's missing)."""
+    import importlib.util
+
+    from .config import ROOT
+
+    path = ROOT / "tools" / "cec_tv.py"
+    spec = importlib.util.spec_from_file_location("zenstation_cec_tv", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def tv_standby(config_path: Path | None = None) -> bool:
+    """Ask the telly to go on standby. Fail-safe if CEC is missing."""
+    try:
+        return bool(_cec_mod().standby(Path(config_path) if config_path else None))
+    except Exception as exc:  # noqa: BLE001
+        print("CEC standby failed:", exc, file=sys.stderr)
+        return False
+
+
+def tv_wake(config_path: Path | None = None, *, force: bool = False) -> bool:
+    """Turn the telly on and switch to the Pi's HDMI input. Fail-safe."""
+    try:
+        return bool(
+            _cec_mod().wake(Path(config_path) if config_path else None, force=force)
+        )
+    except Exception as exc:  # noqa: BLE001
+        print("CEC wake failed:", exc, file=sys.stderr)
+        return False
+
+
+def power_off(config_path: Path | None = None) -> None:
+    """Stand the TV down (best effort), then shut the Pi down."""
+    tv_standby(config_path)
     subprocess.run(["systemctl", "poweroff"], check=False)
 
 

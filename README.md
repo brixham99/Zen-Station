@@ -80,6 +80,26 @@ To go back to the desktop version: `./install.sh --desktop` then reboot.
 
 Hot-plug is supported — connect the pad before or after starting.
 
+## HDMI-CEC (TV power)
+
+The Pi can stay on and idle. Pressing the Xbox button to connect the pad turns
+the telly on and switches it to the Pi’s HDMI input. **Power off** on the home
+screen stands the TV down; the launcher stays running so a later button press
+can wake it. **Shut down Pi** still powers the computer off (and stands the TV
+down first).
+
+This needs:
+
+- CEC enabled on the TV (Anynet+ / SimpLink / Bravia Sync / HDMI-CEC). A
+  non-ARC HDMI port is fine.
+- The `v4l-utils` package and a one-shot udev hook, both installed by
+  `./install.sh` (re-run it once after a git pull that adds this feature).
+- `cec_tv_control: true` in `games.json` (the default). Set it to `false` to
+  disable wake and TV standby.
+
+`hdmi_ignore_cec_init=1` is left in place so the firmware does not switch the
+TV at boot; userspace `cec-ctl` is the wake path.
+
 ## Updates
 
 On start-up (and every few minutes) the launcher runs `git fetch` on each game

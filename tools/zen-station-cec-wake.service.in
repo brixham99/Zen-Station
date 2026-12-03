@@ -1,0 +1,19 @@
+[Unit]
+Description=Zen Station: wake the TV over HDMI-CEC when a gamepad connects
+Documentation=file://@ROOT@/README.md
+After=dev-cec0.device dev-cec1.device
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=video
+SupplementaryGroups=video
+WorkingDirectory=@ROOT@
+Environment=ZENSTATION_ROOT=@ROOT@
+ExecStart=@PYTHON@ @ROOT@/tools/cec_tv.py wake
+Nice=10
+# Do not fail the udev path if CEC is missing or the TV is already on.
+SuccessExitStatus=0 1
+
+# This unit is started by udev (SYSTEMD_WANTS). Do not enable it.

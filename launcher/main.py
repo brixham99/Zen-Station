@@ -20,8 +20,8 @@ from .controllers import (
     ACT_UPDATE,
     ControllerHub,
 )
-from .launch import launch_game, launch_kodi, power_off
-from .ui import EXIT_ID, POWER_ID, TV_ID, HomeScreen
+from .launch import launch_game, launch_kodi, power_off, tv_standby, tv_wake
+from .ui import EXIT_ID, POWER_ID, SHUTDOWN_ID, TV_ID, HomeScreen
 
 QUIT_HOLD_S = 1.5  # seconds Q must be held on the launcher to exit
 RESTART_HOLD_S = 1.0  # seconds X + B must be held together to update and restart
@@ -90,6 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.confirm_power:
         ui.state.confirm_power = True
 
+    if config.settings.cec_tv_control and not _headless(args):
+        # Optional: wake and switch the telly to the Pi when the launcher starts.
+        _wake_tv_async(config)
+
     running = True
     pending_action = None  # set when leaving to launch something
     q_held = 0.0           # hold Q on the keyboard to exit
@@ -102,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
             if event.type == pygame.QUIT:
                 running = False
                 continue
+            if ui.tv_asleep and _is_wake_event(event) and config.settings.cec_tv_control:
+                ui.tv_asleep = False
+                _wake_tv_async(config, force=True)
             for act in hub.handle_event(event):
                 pending_action = _handle_action(act, ui, updates, hub, sfx) or pending_action
 
@@ -119,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             q_held = 0.0
 
         # Pad: hold X and B together to pull the latest Zen Station and restart.
-        if hub.buttons_held(PAD_X, PAD_B) and not ui.state.confirm_power:
+        if hub.buttons_held(PAD_X, PAD_B) and not (ui.state.confirm_power or ui.state.confirm_shutdown):
             xb_held += dt
             if xb_held >= RESTART_HOLD_S:
                 sfx.play("update_start")
@@ -153,10 +160,21 @@ def main(argv: list[str] | None = None) -> int:
             pending_action = None
             if action == "quit":
                 running = False
+            elif action == "tv-standby":
+                pygame.time.wait(200)
+                if not config.settings.cec_tv_control:
+                    ui.flash("HDMI-CEC is turned off in settings")
+                else:
+                    ok = tv_standby(config.path)
+                    ui.tv_asleep = True
+                    if ok:
+                        ui.flash("TV off — press a button to wake")
+                    else:
+                        ui.flash("Could not reach the TV (CEC)")
             elif action == "power":
                 pygame.time.wait(500)  # let the click finish
                 pygame.quit()
-                power_off()
+                power_off(config.path)
                 return 0
             elif action == "tv":
                 _show_loading(screen, ui, "Starting TV…")
@@ -193,10 +211,19 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
     if ui.state.confirm_power:
         if act == ACT_CONFIRM:
             sfx.play("select")
-            return "power"
+            ui.state.confirm_power = False
+            return "tv-standby"
         if act == ACT_BACK:
             sfx.play("back")
             ui.state.confirm_power = False
+        return None
+    if ui.state.confirm_shutdown:
+        if act == ACT_CONFIRM:
+            sfx.play("select")
+            return "power"
+        if act == ACT_BACK:
+            sfx.play("back")
+            ui.state.confirm_shutdown = False
         return None
 
     if act == ACT_LEFT:
@@ -270,6 +297,10 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
             sfx.play("power")
             ui.state.confirm_power = True
             return None
+        if tile.id == SHUTDOWN_ID:
+            sfx.play("power")
+            ui.state.confirm_shutdown = True
+            return None
         if tile.id == EXIT_ID:
             return "quit"
         if tile.id == TV_ID:
@@ -312,6 +343,28 @@ def _after_child() -> None:
 
 def _suspend_display() -> None:
     pygame.display.quit()
+
+
+def _is_wake_event(event) -> bool:
+    """A deliberate button, key, hat, or newly-connected pad — not stick drift."""
+    return event.type in (
+        pygame.JOYBUTTONDOWN,
+        pygame.JOYHATMOTION,
+        pygame.JOYDEVICEADDED,
+        pygame.KEYDOWN,
+    )
+
+
+def _wake_tv_async(config, *, force: bool = False) -> None:
+    path = config.path
+
+    def _run() -> None:
+        try:
+            tv_wake(path, force=force)
+        except Exception as exc:  # noqa: BLE001
+            print("CEC wake failed:", exc, file=sys.stderr)
+
+    threading.Thread(target=_run, name="cec-wake", daemon=True).start()
 
 
 def _headless(args) -> bool:

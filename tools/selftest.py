@@ -127,6 +127,73 @@ def test_update_check_local(games_dir: Path) -> None:
     )
 
 
+def test_cec_tv(tmp_path: Path) -> None:
+    from tools import cec_tv
+
+    assert cec_tv.parse_phys_addr("Physical Address           : 1.0.0.0") == "1.0.0.0"
+    assert cec_tv.parse_phys_addr("  Physical Address : f.f.f.f") is None
+    assert cec_tv.parse_phys_addr("2.0.0.0") == "2.0.0.0"
+    assert cec_tv.parse_phys_addr("0.0.0.0") is None
+    assert cec_tv.parse_phys_addr("") is None
+
+    cfg = load_config(ROOT / "games.json")
+    assert cfg.settings.cec_tv_control is True
+
+    off = tmp_path / "cec-off.json"
+    off.write_text('{"settings": {"cec_tv_control": false, "games_dir": "/tmp"}}', encoding="utf-8")
+    assert cec_tv.config_enabled(off) is False
+    on = tmp_path / "cec-on.json"
+    on.write_text('{"settings": {}}', encoding="utf-8")
+    assert cec_tv.config_enabled(on) is True
+
+    stamp = tmp_path / "cec.stamp"
+    cec_tv.STAMP_PATH = stamp
+    orig_list = cec_tv.list_cec_devices
+    orig_run = cec_tv.run_cec_ctl
+    orig_bin = cec_tv.cec_ctl_bin
+    calls: list[tuple] = []
+
+    def fake_run(dev, *args, timeout=4.0, bin_path=None):
+        calls.append((str(dev), args))
+        if "--phys-addr" in args or args == ():
+            name = str(dev)
+            if name.endswith("cec1"):
+                return 0, "Physical Address           : f.f.f.f"
+            return 0, "Physical Address           : 1.0.0.0"
+        return 0, "ok"
+
+    cec_tv.list_cec_devices = lambda: [Path("/dev/cec0"), Path("/dev/cec1")]
+    cec_tv.run_cec_ctl = fake_run
+    cec_tv.cec_ctl_bin = lambda: "/usr/bin/cec-ctl"
+    try:
+        assert cec_tv.wake(off, force=True) is False
+        assert calls == []
+        assert cec_tv.wake(on, force=True) is True
+        joined = " ".join(a for _, args in calls for a in args)
+        assert "--image-view-on" in joined
+        assert "phys-addr=1.0.0.0" in joined
+        assert any(dev.endswith("cec0") for dev, _ in calls)
+        n_after_wake = len(calls)
+        assert cec_tv.wake(on, force=False) is False  # debounced
+        assert len(calls) == n_after_wake
+        assert cec_tv.standby(on) is True
+        assert any("--standby" in args for _, args in calls)
+        # No adapters: fail soft
+        cec_tv.list_cec_devices = lambda: []
+        assert cec_tv.wake(on, force=True) is False
+        # Missing binary: fail soft
+        cec_tv.list_cec_devices = lambda: [Path("/dev/cec0")]
+        cec_tv.cec_ctl_bin = lambda: None
+        assert cec_tv.standby(on) is False
+        # CLI must not raise
+        assert cec_tv.main(["status", "--config", str(on)]) == 0
+    finally:
+        cec_tv.list_cec_devices = orig_list
+        cec_tv.run_cec_ctl = orig_run
+        cec_tv.cec_ctl_bin = orig_bin
+    print("cec tv ok")
+
+
 def test_setup_field() -> None:
     cfg = load_config(ROOT / "games.json")
     hs = [g for g in cfg.games if g.id == "hide-and-seek"]
@@ -180,8 +247,8 @@ def main() -> int:
             cfg_normal,
             ["--select", "1", "--fake-update", "haunted"],
         )
-        # Power off is the first system tile after games when system=True:
-        # indices: 0..3 games, 4 TV, 5 Power, 6 Exit
+        # Power off is the first system tile after games when system=True
+        # and the TV tile is hidden: indices 0..4 games, 5 Power off, 6 Shut down Pi.
         run_shot("v2_03_power_confirm.png", cfg_full, ["--select", "5", "--confirm-power"])
         run_shot("v2_04_scroll_many_games.png", cfg_many, ["--select", "6"])
         run_shot(
@@ -201,6 +268,7 @@ def main() -> int:
         assert im.get_size() == (1920, 1080), im.get_size()
         print("1080 layout shot ok")
 
+        test_cec_tv(tmp_path)
         test_setup_field()
 
         test_navigation(cfg_many)

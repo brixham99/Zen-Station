@@ -19,6 +19,7 @@ OPTICA_LOGO = ASSETS / "optica.png"
 # Synthetic tiles appended after games
 TV_ID = "__tv__"
 POWER_ID = "__power__"
+SHUTDOWN_ID = "__shutdown__"
 EXIT_ID = "__exit__"
 LAUNCHER_UPDATE_ID = "__launcher_update__"
 
@@ -44,6 +45,7 @@ class UIState:
     selected: int = 0
     scroll_x: float = 0.0
     confirm_power: bool = False
+    confirm_shutdown: bool = False
     message: str = ""
     message_until: float = 0.0
     fake_updates: set[str] = field(default_factory=set)  # for screenshots / selftest
@@ -72,6 +74,7 @@ class HomeScreen:
         self.clock_fn = clock_fn
         self.backdrop = build_backdrop(self.w, self.h)
         self.state = UIState()
+        self.tv_asleep = False
         self.tiles: list[Tile] = []
         self._font_title = pygame.font.SysFont("dejavusans", self._s(54), bold=True)
         self._font_name = pygame.font.SysFont("dejavusans", self._s(24), bold=True)
@@ -152,6 +155,15 @@ class HomeScreen:
                     enabled=True,
                 )
             )
+            tiles.append(
+                Tile(
+                    id=SHUTDOWN_ID,
+                    name="Shut down Pi",
+                    kind="action",
+                    image=name_card("Shut down Pi", size=(self.tile_w, self.tile_h), font_size=self._s(36)),
+                    enabled=True,
+                )
+            )
         self.tiles = tiles
         if self.state.selected >= len(self.tiles):
             self.state.selected = max(0, len(self.tiles) - 1)
@@ -171,7 +183,7 @@ class HomeScreen:
                 t.up_to_date_until = until
 
     def move(self, delta: int) -> None:
-        if self.state.confirm_power:
+        if self.state.confirm_power or self.state.confirm_shutdown:
             return
         n = len(self.tiles)
         if n == 0:
@@ -340,7 +352,7 @@ class HomeScreen:
         hint_s = self._font_hint.render(hint, True, (160, 150, 135))
         screen.blit(hint_s, ((self.w - hint_s.get_width()) // 2, self.h - self._s(48)))
 
-        if self.state.confirm_power:
+        if self.state.confirm_power or self.state.confirm_shutdown:
             self._draw_confirm(screen, hints)
 
     def _draw_scroll_hint(self, screen: pygame.Surface, dot_y: int) -> None:
@@ -356,15 +368,21 @@ class HomeScreen:
         overlay = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
         overlay.fill((0, 0, 0, 160))
         screen.blit(overlay, (0, 0))
-        box_w, box_h = self._s(560), self._s(220)
+        box_w, box_h = self._s(600), self._s(260)
         box = pygame.Rect((self.w - box_w) // 2, (self.h - box_h) // 2, box_w, box_h)
         pygame.draw.rect(screen, (36, 28, 22), box, border_radius=self._s(16))
         pygame.draw.rect(screen, (255, 210, 110), box, self._s(3), border_radius=self._s(16))
-        q = self._font_name.render("Power off the Pi?", True, (245, 235, 210))
-        screen.blit(q, (box.centerx - q.get_width() // 2, box.y + self._s(48)))
-        a = self._font_hint.render(
-            f"{hints.confirm}: yes, power off     {hints.back}: cancel",
-            True,
-            (200, 190, 170),
-        )
-        screen.blit(a, (box.centerx - a.get_width() // 2, box.y + self._s(120)))
+        if self.state.confirm_shutdown:
+            title = "Shut down the Pi?"
+            subtitle = "The telly will be turned off too."
+            action = f"{hints.confirm}: yes, shut down     {hints.back}: cancel"
+        else:
+            title = "Turn the TV off?"
+            subtitle = "The Pi will stay on, ready to wake the set."
+            action = f"{hints.confirm}: yes, TV off     {hints.back}: cancel"
+        q = self._font_name.render(title, True, (245, 235, 210))
+        screen.blit(q, (box.centerx - q.get_width() // 2, box.y + self._s(36)))
+        sub = self._font_small.render(subtitle, True, (200, 190, 170))
+        screen.blit(sub, (box.centerx - sub.get_width() // 2, box.y + self._s(92)))
+        a = self._font_hint.render(action, True, (200, 190, 170))
+        screen.blit(a, (box.centerx - a.get_width() // 2, box.y + self._s(160)))

@@ -5,7 +5,8 @@
     "width": "auto",
     "height": "auto",
     "launcher_repo": "https://github.com/brixham99/Zen-Station.git",
-    "launcher_branch": "main"
+    "launcher_branch": "main",
+    "cec_tv_control": true
   },
   "games": [
     {
