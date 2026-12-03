@@ -86,23 +86,24 @@ class HomeScreen:
                 )
             )
         if self.config.settings.include_system_tiles:
-            # TV / Kodi
-            has_kodi = kodi_available()
-            tv_img = name_card("TV")
-            if not has_kodi:
-                tv_img = tv_img.copy()
-                shade = pygame.Surface(tv_img.get_size(), pygame.SRCALPHA)
-                shade.fill((0, 0, 0, 120))
-                tv_img.blit(shade, (0, 0))
-            tiles.append(
-                Tile(
-                    id=TV_ID,
-                    name="TV" if has_kodi else "TV (Kodi not installed)",
-                    kind="tv",
-                    image=tv_img,
-                    enabled=has_kodi,
+            if self.config.settings.show_tv_tile:
+                # TV / Kodi
+                has_kodi = kodi_available()
+                tv_img = name_card("TV")
+                if not has_kodi:
+                    tv_img = tv_img.copy()
+                    shade = pygame.Surface(tv_img.get_size(), pygame.SRCALPHA)
+                    shade.fill((0, 0, 0, 120))
+                    tv_img.blit(shade, (0, 0))
+                tiles.append(
+                    Tile(
+                        id=TV_ID,
+                        name="TV" if has_kodi else "TV (Kodi not installed)",
+                        kind="tv",
+                        image=tv_img,
+                        enabled=has_kodi,
+                    )
                 )
-            )
             tiles.append(
                 Tile(
                     id=POWER_ID,

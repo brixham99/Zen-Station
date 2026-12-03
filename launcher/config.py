@@ -39,6 +39,7 @@ class Settings:
     launcher_repo: str = ""
     launcher_branch: str = "main"
     include_system_tiles: bool = True
+    show_tv_tile: bool = False
 
 
 @dataclass
@@ -73,6 +74,7 @@ def load_config(path: Path | None = None) -> Config:
         launcher_repo=str(s.get("launcher_repo", "")),
         launcher_branch=str(s.get("launcher_branch", "main")),
         include_system_tiles=bool(s.get("include_system_tiles", True)),
+        show_tv_tile=bool(s.get("show_tv_tile", False)),
     )
     games: list[GameEntry] = []
     for g in raw.get("games", []):
