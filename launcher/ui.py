@@ -12,6 +12,9 @@ from .controllers import PadHints, format_hints
 from .launch import kodi_available
 from .thumbnails import TILE_H, TILE_W, load_tile, name_card
 
+ASSETS = Path(__file__).resolve().parent / "assets"
+OPTICA_LOGO = ASSETS / "optica.png"
+
 
 # Synthetic tiles appended after games
 TV_ID = "__tv__"
@@ -51,6 +54,9 @@ class HomeScreen:
     TILE_SCALE_SEL = 1.10
     ROW_Y = 268
     SIDE_MARGIN = 64
+    LOGO_H = 78          # lockup height at 720p
+    LOGO_MARGIN_X = 40
+    LOGO_MARGIN_Y = 36
 
     def __init__(self, config: Config, clock_fn=pygame.time.get_ticks) -> None:
         self.config = config
@@ -65,7 +71,25 @@ class HomeScreen:
         self._font_small = pygame.font.SysFont("dejavusans", 20)
         self._font_badge = pygame.font.SysFont("dejavusans", 16, bold=True)
         self._font_hint = pygame.font.SysFont("dejavusans", 22)
+        self._logo = self._load_logo()
         self.reload_tiles()
+
+    def _load_logo(self) -> pygame.Surface | None:
+        if not OPTICA_LOGO.is_file():
+            return None
+        try:
+            img = pygame.image.load(str(OPTICA_LOGO))
+            try:
+                img = img.convert_alpha()
+            except pygame.error:
+                pass
+        except pygame.error:
+            return None
+        target_h = max(48, int(round(self.LOGO_H * self.h / 720)))
+        if img.get_height() != target_h:
+            tw = max(1, int(round(img.get_width() * target_h / img.get_height())))
+            img = pygame.transform.smoothscale(img, (tw, target_h))
+        return img
 
     def reload_tiles(self, update_flags: dict[str, bool] | None = None) -> None:
         update_flags = update_flags or {}
@@ -193,6 +217,14 @@ class HomeScreen:
             sub = self._font_small.render(line, True, (180, 170, 150))
             screen.blit(sub, ((self.w - sub.get_width()) // 2, sub_y))
             sub_y += sub.get_height() + 2
+
+        if self._logo:
+            lx = int(round(self.LOGO_MARGIN_X * self.w / 1280))
+            ly = int(round(self.LOGO_MARGIN_Y * self.h / 720))
+            # Keep clear of the centred title; skip rather than overlap.
+            title_left = (self.w - title.get_width()) // 2
+            if lx + self._logo.get_width() + 24 <= title_left:
+                screen.blit(self._logo, (lx, ly))
 
         base_y = self.ROW_Y
         # Fixed name baseline so selected scale doesn't push labels down
