@@ -131,11 +131,39 @@ images in the background at low priority, so the first play doesn't wait; if
 you start it before that has finished, the game shows a progress screen and
 carries on from where the build has got to.
 
-`install.sh` and the launcher both auto-clone any listed game that is not yet
-under `~/games/`. If no thumbnail is set (or the file is missing), the launcher
-looks for the game’s own title art, then falls back to a generated name card.
+`install.sh` and the launcher both auto-clone any listed Python game that is
+not yet under `~/games/`. If no thumbnail is set (or the file is missing), the
+launcher looks for the game’s own title art, then a bundled
+`assets/thumbnails/<id>.png`, then falls back to a generated name card.
+Thumbnail paths may be repo-relative, absolute, or `~`-expanded.
 The home screen scrolls horizontally and shows page dots when there are more
 than a handful of tiles.
+
+### Native games and the Developing section
+
+Experimental titles from another studio use `"kind": "native"` and sit in a
+**Developing** group after the main games (before Power off). They are launched
+as a command, not with Python; the updater only `git pull`s if `"repo"` is set,
+and never runs pip or a setup script.
+
+```json
+{
+  "id": "vale",
+  "name": "Vale",
+  "kind": "native",
+  "section": "developing",
+  "command": ["tools/play.sh", "vale"],
+  "cwd": "~/modern-game-studio",
+  "thumbnail": "~/modern-game-studio/shots/vale-pi-drm-1080p.png"
+}
+```
+
+`command` may be a list or a string (`~` is expanded on each part). If the
+command or `cwd` is missing, the tile is greyed and does not crash the
+launcher. Vale is a DRM/KMS binary: `tools/play.sh vale` (run from
+`~/modern-game-studio`) switches to tty7 so it can be sole display master, then
+returns to tty1 when it quits. The launcher just runs that script and waits;
+Cage stays on tty1.
 
 Branch is per-game (Daleks has an `hd-1280` branch if you want that later;
 default is `main`. Haunted Mansion uses `master`).

@@ -93,6 +93,27 @@ for g in cfg.get("games", []):
         print("+", py, " ".join(setup))
         subprocess.run([py, *[a for a in setup if a != "--background"]], cwd=str(path), env=env, check=False)
 print("Games ready under", games_dir)
+
+# Native / Developing titles live outside ~/games (e.g. Vale at ~/modern-game-studio).
+# Do not clone or pip-install them; just say if they are not on this machine yet.
+for g in cfg.get("games", []):
+    if g.get("kind") != "native":
+        continue
+    cwd = Path(os.path.expanduser(g.get("cwd") or "")) if g.get("cwd") else None
+    name = g.get("name") or g.get("id")
+    if cwd is None or not cwd.is_dir():
+        print(f"Note: {name} not found at {cwd or '(no cwd)'} — tile will be greyed until it is installed")
+        continue
+    cmd = g.get("command") or []
+    if isinstance(cmd, str):
+        cmd = cmd.split()
+    exe = Path(cmd[0]) if cmd else None
+    if exe and not exe.is_absolute():
+        exe = cwd / exe
+    if exe is not None and not exe.is_file():
+        print(f"Note: {name} command not found at {exe} — tile will be greyed")
+    else:
+        print(f"Native game ready: {name} ({cwd})")
 PY
 
 # Convenience wrapper on PATH for this user

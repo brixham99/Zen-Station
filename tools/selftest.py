@@ -49,6 +49,7 @@ def write_config(
     system: bool = False,
     width: int = 1280,
     height: int = 720,
+    developing: bool = False,
 ) -> None:
     """Write a games.json. Normal shots: 4 games only. system=True adds TV/Power/Exit via UI always —
     the UI always appends system tiles, so for '4 games only' screenshots we use a HomeScreen
@@ -56,6 +57,22 @@ def write_config(
     tiles, pass games and set env ZENSTATION_NO_SYSTEM=1 handled in ui.
     """
     raw = base_games(games_dir)
+    if not developing:
+        raw["games"] = [g for g in raw["games"] if g.get("section", "main") != "developing"]
+    else:
+        studio = Path("/workspace/modern-game-studio")
+        bundled = ROOT / "assets" / "thumbnails" / "vale.png"
+        shot = studio / "shots" / "vale-pi-drm-1080p.png"
+        for g in raw["games"]:
+            if g.get("id") != "vale":
+                continue
+            if studio.is_dir():
+                g["cwd"] = str(studio)
+            # Prefer the HUD-free bundled crop for a tidy tile.
+            if bundled.is_file():
+                g["thumbnail"] = str(bundled)
+            elif shot.is_file():
+                g["thumbnail"] = str(shot)
     if extras:
         raw["games"] = list(raw["games"]) + extras
     raw["settings"]["include_system_tiles"] = system
@@ -203,6 +220,118 @@ def test_setup_field() -> None:
     print("setup field ok")
 
 
+def test_native_and_sections(tmp_path: Path) -> None:
+    from launcher.config import GameEntry, load_config, parse_command, parse_section
+    from launcher.launch import launch_native, native_available
+    from launcher.thumbnails import load_tile
+    from launcher.ui import POWER_ID, HomeScreen
+
+    cfg = load_config(ROOT / "games.json")
+    vale = next(g for g in cfg.games if g.id == "vale")
+    assert vale.kind == "native"
+    assert vale.section == "developing"
+    assert vale.command == ["tools/play.sh", "vale"]
+    assert vale.cwd == Path(os.path.expanduser("~/modern-game-studio")).resolve()
+    assert vale.repo == ""
+    assert vale.setup == []
+    assert parse_command("tools/play.sh vale") == ["tools/play.sh", "vale"]
+    assert parse_command(["~/bin/game"]) == [os.path.expanduser("~/bin/game")]
+    assert parse_section(None) == "main"
+    assert parse_section("Developing") == "developing"
+
+    ghost = GameEntry(
+        id="ghost",
+        name="Ghost",
+        repo="",
+        kind="native",
+        command=["tools/play.sh", "nope"],
+        cwd=tmp_path / "no-such-studio",
+    )
+    assert native_available(ghost) is False
+    try:
+        launch_native(ghost)
+        raise AssertionError("launch_native should fail soft via FileNotFoundError")
+    except FileNotFoundError:
+        pass
+
+    studio = tmp_path / "studio"
+    (studio / "tools").mkdir(parents=True)
+    script = studio / "tools" / "play.sh"
+    script.write_text("#!/bin/sh\nexit 0\n")
+    script.chmod(0o755)
+    present = GameEntry(
+        id="vale",
+        name="Vale",
+        repo="",
+        kind="native",
+        section="developing",
+        command=["tools/play.sh", "vale"],
+        cwd=studio,
+    )
+    assert native_available(present) is True
+
+    if not pygame.get_init():
+        pygame.init()
+    pygame.font.init()
+    pygame.display.set_mode((1280, 720))
+
+    swatch = pygame.Surface((64, 36))
+    swatch.fill((20, 80, 40))
+    thumb = tmp_path / "thumb.png"
+    pygame.image.save(swatch, str(thumb))
+    art = GameEntry(
+        id="custom-thumb",
+        name="Custom",
+        repo="",
+        kind="native",
+        command=["tools/play.sh"],
+        cwd=studio,
+        thumbnail=str(thumb),
+    )
+    img = load_tile(art, tmp_path, size=(248, 140))
+    assert img.get_size() == (248, 140)
+
+    # Missing ~ path should still produce a tile (bundled vale.png or a name card).
+    fallback = GameEntry(
+        id="vale",
+        name="Vale",
+        repo="",
+        kind="native",
+        command=["tools/play.sh"],
+        cwd=studio,
+        thumbnail="~/definitely-missing-vale-thumb.png",
+    )
+    img2 = load_tile(fallback, tmp_path, size=(248, 140))
+    assert img2.get_size() == (248, 140)
+
+    cfg_path = tmp_path / "sections.json"
+    write_config(cfg_path, tmp_path / "games", developing=True, system=True, width=1280, height=720)
+    # Make Vale look installed in this config.
+    raw = json.loads(cfg_path.read_text())
+    for g in raw["games"]:
+        if g.get("id") == "vale":
+            g["cwd"] = str(studio)
+    cfg_path.write_text(json.dumps(raw), encoding="utf-8")
+    ui = HomeScreen(load_config(cfg_path))
+    ids = [t.id for t in ui.tiles]
+    assert "vale" in ids
+    assert ids.index("daleks") < ids.index("vale")
+    assert ids.index("vale") < ids.index(POWER_ID)
+    vt = next(t for t in ui.tiles if t.id == "vale")
+    assert vt.kind == "native" and vt.section == "developing" and vt.enabled
+    # Missing install: greyed, no crash on draw
+    raw["games"] = [g if g.get("id") != "vale" else {**g, "cwd": str(tmp_path / "missing")} for g in raw["games"]]
+    cfg_path.write_text(json.dumps(raw), encoding="utf-8")
+    ui = HomeScreen(load_config(cfg_path))
+    vt = next(t for t in ui.tiles if t.id == "vale")
+    assert vt.enabled is False
+    screen = pygame.display.get_surface()
+    from launcher.controllers import ControllerHub
+    hub = ControllerHub()
+    ui.draw(screen, hub.hints)
+    print("native and sections ok")
+
+
 def main() -> int:
     out = shot_dir()
     print("shots ->", out)
@@ -268,8 +397,21 @@ def main() -> int:
         assert im.get_size() == (1920, 1080), im.get_size()
         print("1080 layout shot ok")
 
+        cfg_dev = tmp_path / "games_dev.json"
+        write_config(cfg_dev, games_dir, system=False, width=1920, height=1080, developing=True)
+        # 5 main games then Vale
+        shot_dev = run_shot(
+            "zen_developing_1080.png",
+            cfg_dev,
+            ["--select", "5", "--fake-pad", "xbox"],
+        )
+        im = pygame.image.load(str(shot_dev))
+        assert im.get_size() == (1920, 1080), im.get_size()
+        print("1080 developing shot ok")
+
         test_cec_tv(tmp_path)
         test_setup_field()
+        test_native_and_sections(tmp_path)
 
         test_navigation(cfg_many)
         test_update_check_local(games_dir)

@@ -1,6 +1,7 @@
 """Load or generate game tile images."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pygame
@@ -86,17 +87,20 @@ def load_tile(
     tw, th = size or (TILE_W, TILE_H)
     candidates: list[Path] = []
     if game.thumbnail:
+        # Honour absolute paths and ~; also the older repo-relative locations.
+        expanded = Path(os.path.expanduser(game.thumbnail))
+        if expanded.is_absolute():
+            candidates.append(expanded)
         bundled = bundled_thumbnail(game.thumbnail)
-        if bundled:
+        if bundled and bundled not in candidates:
             candidates.append(bundled)
-        # also allow absolute / games-dir relative
-        p = Path(game.thumbnail)
-        if not p.is_absolute():
+        if not expanded.is_absolute():
             candidates.append(ROOT / game.thumbnail)
-            candidates.append(games_dir / game.folder / game.thumbnail)
-        else:
-            candidates.append(p)
-    # Common title-art locations inside the game repo
+            folder = game.folder or game.id
+            candidates.append(games_dir / folder / game.thumbnail)
+    # Bundled fallback by id, then common title-art locations inside the game repo
+    for ext in (".png", ".jpg", ".jpeg"):
+        candidates.append(ROOT / "assets" / "thumbnails" / f"{game.id}{ext}")
     gp = game.path_under(games_dir)
     candidates.extend(
         [

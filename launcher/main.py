@@ -20,7 +20,7 @@ from .controllers import (
     ACT_UPDATE,
     ControllerHub,
 )
-from .launch import launch_game, launch_kodi, power_off, tv_standby, tv_wake
+from .launch import launch_game, launch_kodi, launch_native, power_off, tv_standby, tv_wake
 from .ui import EXIT_ID, POWER_ID, SHUTDOWN_ID, TV_ID, HomeScreen
 
 QUIT_HOLD_S = 1.5  # seconds Q must be held on the launcher to exit
@@ -186,12 +186,17 @@ def main(argv: list[str] | None = None) -> int:
                 _after_child()
                 sfx.open()
                 hub.refresh()
-            elif isinstance(action, tuple) and action[0] == "game":
+            elif isinstance(action, tuple) and action[0] in {"game", "native"}:
                 game = action[1]
                 _show_loading(screen, ui, f"Starting {game.name}…")
                 _hand_over_sound(sfx)
                 try:
-                    launch_game(game, config.settings.games_dir, while_waiting=_keep_alive)
+                    if game.kind == "native":
+                        # Cage keeps DRM master on tty1; play.sh's VT switch
+                        # releases it. The launcher just runs the command and blocks.
+                        launch_native(game, while_waiting=_keep_alive)
+                    else:
+                        launch_game(game, config.settings.games_dir, while_waiting=_keep_alive)
                     updates.mark_played(game.id)
                 except FileNotFoundError:
                     ui.flash(f"{game.name} is not installed yet")
@@ -239,7 +244,11 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
         tile = ui.current()
         if not tile:
             return None
-        if tile.kind == "game" and tile.entry:
+        if tile.kind in {"game", "native"} and tile.entry:
+            if tile.kind == "native" and not tile.entry.repo:
+                sfx.play("error")
+                ui.flash(f"Nothing to update for {tile.name}")
+                return None
             if updates.status.offline:
                 sfx.play("error")
                 ui.flash("Offline")
@@ -292,6 +301,8 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
             sfx.play("error")
             if tile and tile.id == TV_ID:
                 ui.flash("Install Kodi to use TV")
+            elif tile and tile.kind == "native":
+                ui.flash(f"{tile.name} is not installed yet")
             return None
         if tile.id == POWER_ID:
             sfx.play("power")
@@ -306,9 +317,9 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
         if tile.id == TV_ID:
             sfx.play("launch")
             return "tv"
-        if tile.kind == "game" and tile.entry:
+        if tile.kind in {"game", "native"} and tile.entry:
             sfx.play("launch")
-            return ("game", tile.entry)
+            return (tile.kind, tile.entry)
     return None
 
 

@@ -25,12 +25,20 @@ class GameEntry:
     entry: str = "game.py"
     folder: str = ""
     thumbnail: str | None = None
-    kind: str = "game"  # game | action | tv
+    kind: str = "game"  # game | native | action | tv
     # Optional one-off preparation after a clone or update, run with the games'
     # Python in the game folder (e.g. Hide and Seek pre-builds its room images).
     setup: list[str] = field(default_factory=list)
+    # Home-screen group. "developing" sits after the main games, before system tiles.
+    section: str = "main"
+    # kind=native: argv to exec (list or a string in JSON; ~ is expanded).
+    command: list[str] = field(default_factory=list)
+    # kind=native: working directory (~ expanded). None = inherit.
+    cwd: Path | None = None
 
     def path_under(self, games_dir: Path) -> Path:
+        if self.cwd is not None:
+            return self.cwd
         folder = self.folder or self.id
         return games_dir / folder
 
@@ -74,6 +82,30 @@ def _setup_list(v: Any) -> list[str]:
     if isinstance(v, str):
         return v.split()
     return [str(x) for x in v]
+
+
+def parse_command(value: Any) -> list[str]:
+    """Parse a native command: list or string, with ~ expanded on each part."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        import shlex
+
+        parts = shlex.split(value)
+    else:
+        parts = [str(x) for x in value]
+    return [os.path.expanduser(p) for p in parts]
+
+
+def parse_section(value: Any) -> str:
+    text = str(value or "main").strip().lower()
+    return text or "main"
+
+
+def parse_cwd(value: Any) -> Path | None:
+    if value is None or value == "":
+        return None
+    return _expand(str(value))
 
 
 def parse_bool(value: Any, default: bool = True) -> bool:
@@ -182,6 +214,9 @@ def load_config(path: Path | None = None) -> Config:
                 thumbnail=g.get("thumbnail"),
                 kind=g.get("kind", "game"),
                 setup=_setup_list(g.get("setup")),
+                section=parse_section(g.get("section")),
+                command=parse_command(g.get("command")),
+                cwd=parse_cwd(g.get("cwd")),
             )
         )
     return Config(settings=settings, games=games, path=cfg_path)
@@ -190,5 +225,8 @@ def load_config(path: Path | None = None) -> Config:
 def bundled_thumbnail(rel: str | None) -> Path | None:
     if not rel:
         return None
+    expanded = Path(os.path.expanduser(rel))
+    if expanded.is_file():
+        return expanded
     p = ROOT / rel
     return p if p.is_file() else None

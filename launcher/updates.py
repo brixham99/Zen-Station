@@ -82,7 +82,7 @@ class UpdateService:
         avail: dict[str, bool] = {}
         err = ""
         for g in self.config.games:
-            if g.kind != "game" or not g.repo:
+            if not g.repo or g.kind not in {"game", "native"}:
                 continue
             path = g.path_under(self.config.settings.games_dir)
             try:
@@ -117,13 +117,16 @@ class UpdateService:
 
     def pull_game(self, game: GameEntry) -> str:
         path = game.path_under(self.config.settings.games_dir)
-        msg = self._pull(path, game.branch, label=game.name)
+        # Native titles are not Python games: never pip-install or run setup.
+        do_pip = game.kind != "native"
+        msg = self._pull(path, game.branch, label=game.name, pip=do_pip)
         if msg == "ok":
             with self._lock:
                 self.status.available[game.id] = False
                 self.status.updated.add(game.id)
                 self._save_updated()
-            self.run_setup(game)
+            if do_pip:
+                self.run_setup(game)
         elif msg == "current":
             # Nothing new: no green Updated badge, and no stale Update available.
             with self._lock:
@@ -198,19 +201,19 @@ class UpdateService:
         with self._lock:
             self._setups[game.id] = proc
 
-    def _pull(self, path: Path, branch: str, label: str) -> str:
+    def _pull(self, path: Path, branch: str, label: str, *, pip: bool = True) -> str:
         with self._lock:
             self.status.busy = True
             self.status.message = f"Updating {label}…"
         try:
             if not (path / ".git").exists():
                 return "not a git repo"
-            req_before = self._req_hash(path)
+            req_before = self._req_hash(path) if pip else ""
             head_before = self._head(path)
             self._run(["git", "fetch", "origin", branch], cwd=path)
             self._run(["git", "pull", "--ff-only", "origin", branch], cwd=path)
-            req_after = self._req_hash(path)
-            if req_before != req_after:
+            req_after = self._req_hash(path) if pip else ""
+            if pip and req_before != req_after:
                 self._pip_install(path)
             changed = self._head(path) != head_before
             with self._lock:

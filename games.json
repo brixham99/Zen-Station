@@ -57,6 +57,15 @@
         "zenbuild.py",
         "--background"
       ]
+    },
+    {
+      "id": "vale",
+      "name": "Vale",
+      "kind": "native",
+      "section": "developing",
+      "command": ["tools/play.sh", "vale"],
+      "cwd": "~/modern-game-studio",
+      "thumbnail": "~/modern-game-studio/shots/vale-tile.png"
     }
   ]
 }

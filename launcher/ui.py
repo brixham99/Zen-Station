@@ -9,7 +9,7 @@ import pygame
 from .backdrop import build_backdrop
 from .config import Config, GameEntry
 from .controllers import PadHints, format_hints
-from .launch import kodi_available
+from .launch import kodi_available, native_available
 from .thumbnails import load_tile, name_card
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -31,10 +31,11 @@ NAME_Y_OFFSET = 18
 class Tile:
     id: str
     name: str
-    kind: str  # game | tv | action
+    kind: str  # game | native | tv | action
     entry: GameEntry | None = None
     image: pygame.Surface | None = None
     enabled: bool = True
+    section: str = "main"
     update_available: bool = False
     just_updated: bool = False
     up_to_date_until: float = 0.0   # a brief "Up to date" after Y found nothing new
@@ -113,20 +114,43 @@ class HomeScreen:
         update_flags = update_flags or {}
         games_dir = self.config.settings.games_dir
         tiles: list[Tile] = []
-        for g in self.config.games:
+
+        def add_game_tile(g: GameEntry) -> None:
             img = load_tile(g, games_dir, size=(self.tile_w, self.tile_h), font_size=self._s(36))
+            if g.kind == "native":
+                enabled = native_available(g)
+                kind = "native"
+            else:
+                enabled = True
+                kind = "game"
             tiles.append(
                 Tile(
                     id=g.id,
                     name=g.name,
-                    kind="game",
+                    kind=kind,
                     entry=g,
                     image=img,
-                    enabled=True,
+                    enabled=enabled,
+                    section=g.section or "main",
                     update_available=bool(update_flags.get(g.id))
                     or g.id in self.state.fake_updates,
                 )
             )
+
+        # Main games first, then the Developing group, then any other sections.
+        main = [g for g in self.config.games if (g.section or "main") == "main"]
+        developing = [g for g in self.config.games if g.section == "developing"]
+        other = [
+            g
+            for g in self.config.games
+            if (g.section or "main") not in {"main", "developing"}
+        ]
+        for g in main:
+            add_game_tile(g)
+        for g in developing:
+            add_game_tile(g)
+        for g in other:
+            add_game_tile(g)
         if self.config.settings.include_system_tiles:
             if self.config.settings.show_tv_tile:
                 # TV / Kodi
@@ -172,7 +196,7 @@ class HomeScreen:
     def set_update_flags(self, flags: dict[str, bool], updated: set[str] | None = None) -> None:
         updated = updated or set()
         for t in self.tiles:
-            if t.kind == "game":
+            if t.kind in {"game", "native"}:
                 t.update_available = bool(flags.get(t.id)) or t.id in self.state.fake_updates
                 t.just_updated = (t.id in updated) and not t.update_available
 
@@ -323,11 +347,16 @@ class HomeScreen:
                 pygame.draw.rect(screen, (46, 160, 67), br, border_radius=self._s(8))
                 screen.blit(badge, (br.x + self._s(8), br.y + self._s(4)))
 
+            if tile.section == "developing":
+                self._draw_dev_badge(screen, rect, fade if not selected else 255)
+
             name_col = (250, 240, 220) if selected else (170, 160, 145)
             name = self._font_name.render(tile.name, True, name_col)
             if fade < 255 and not selected:
                 name.set_alpha(fade)
             screen.blit(name, (rect.centerx - name.get_width() // 2, name_y))
+
+        self._draw_section_labels(screen, base_y)
 
         # Dots only when the row needs scrolling
         if not self._all_fit() and len(self.tiles) > 1:
@@ -354,6 +383,45 @@ class HomeScreen:
 
         if self.state.confirm_power or self.state.confirm_shutdown:
             self._draw_confirm(screen, hints)
+
+    def _draw_dev_badge(self, screen: pygame.Surface, rect: pygame.Rect, fade: int) -> None:
+        """Small 'DEV' chip on Developing tiles, top-left, away from update badges."""
+        label = self._font_badge.render("DEV", True, (36, 28, 22))
+        pad_x, pad_y = self._s(8), self._s(3)
+        bw, bh = label.get_width() + pad_x * 2, label.get_height() + pad_y * 2
+        br = pygame.Rect(rect.left + self._s(8), rect.top + self._s(8), bw, bh)
+        chip = pygame.Surface((bw, bh), pygame.SRCALPHA)
+        pygame.draw.rect(chip, (255, 210, 110, fade), chip.get_rect(), border_radius=self._s(6))
+        label.set_alpha(fade)
+        chip.blit(label, (pad_x, pad_y))
+        screen.blit(chip, br.topleft)
+
+    def _draw_section_labels(self, screen: pygame.Surface, base_y: int) -> None:
+        """A 'Developing' heading above that group, tracking the row as it scrolls."""
+        idxs = [i for i, t in enumerate(self.tiles) if t.section == "developing"]
+        if not idxs:
+            return
+        left = self._tile_x(idxs[0])
+        right = self._tile_x(idxs[-1]) + self.tile_w
+        # Leave room above a selected tile that grows upward
+        grow = int(self.tile_h * (self.TILE_SCALE_SEL - 1.0) / 2) + self._s(8)
+        margin = self.side_margin
+        vis_left = max(left, margin)
+        vis_right = min(right, self.w - margin)
+        if vis_right - vis_left < self._s(24):
+            return
+        text = self._font_small.render("Developing", True, (210, 180, 120))
+        x = int(vis_left)
+        y = base_y - grow - text.get_height() - self._s(6)
+        if y < self._s(150):
+            y = base_y - grow - text.get_height() - self._s(4)
+        screen.blit(text, (x, y))
+        # A short gold rule to the right of the word, through the visible group.
+        line_x = x + text.get_width() + self._s(12)
+        line_r = int(vis_right)
+        if line_r - line_x >= self._s(16):
+            ly = y + text.get_height() // 2
+            pygame.draw.line(screen, (210, 180, 120), (line_x, ly), (line_r, ly), self._s(1))
 
     def _draw_scroll_hint(self, screen: pygame.Surface, dot_y: int) -> None:
         n = len(self.tiles)
