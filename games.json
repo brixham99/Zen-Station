@@ -76,6 +76,15 @@
       "command": ["tools/play.sh", "rookery"],
       "cwd": "~/modern-game-studio",
       "thumbnail": "~/modern-game-studio/shots/rookery-tile.png"
+    },
+    {
+      "id": "understorey",
+      "name": "Understorey",
+      "kind": "native",
+      "section": "developing",
+      "command": ["tools/play.sh", "understorey"],
+      "cwd": "~/modern-game-studio",
+      "thumbnail": "~/modern-game-studio/shots/understorey-tile.png"
     }
   ]
 }
