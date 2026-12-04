@@ -6,7 +6,8 @@
     "height": "auto",
     "launcher_repo": "https://github.com/brixham99/Zen-Station.git",
     "launcher_branch": "main",
-    "cec_tv_control": true
+    "cec_tv_control": true,
+    "developing_thumbnail": "~/modern-game-studio/shots/developing-tile.png"
   },
   "games": [
     {
@@ -66,6 +67,15 @@
       "command": ["tools/play.sh", "vale"],
       "cwd": "~/modern-game-studio",
       "thumbnail": "~/modern-game-studio/shots/vale-tile.png"
+    },
+    {
+      "id": "rookery",
+      "name": "Rookery",
+      "kind": "native",
+      "section": "developing",
+      "command": ["tools/play.sh", "rookery"],
+      "cwd": "~/modern-game-studio",
+      "thumbnail": "~/modern-game-studio/shots/rookery-tile.png"
     }
   ]
 }

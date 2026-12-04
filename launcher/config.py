@@ -29,7 +29,7 @@ class GameEntry:
     # Optional one-off preparation after a clone or update, run with the games'
     # Python in the game folder (e.g. Hide and Seek pre-builds its room images).
     setup: list[str] = field(default_factory=list)
-    # Home-screen group. "developing" sits after the main games, before system tiles.
+    # Home-screen group. "developing" titles appear inside the Developing sub-menu.
     section: str = "main"
     # kind=native: argv to exec (list or a string in JSON; ~ is expanded).
     command: list[str] = field(default_factory=list)
@@ -63,6 +63,9 @@ class Settings:
     # When True, Power off stands the TV down over HDMI-CEC and the Pi stays on.
     # A connecting Xbox pad (or a button press after standby) wakes the set.
     cec_tv_control: bool = True
+    # Optional artwork for the Developing folder tile (~ expanded).
+    # Missing or unset: a collage of the developing games' thumbnails is used.
+    developing_thumbnail: Path | None = None
 
 
 @dataclass
@@ -200,6 +203,7 @@ def load_config(path: Path | None = None) -> Config:
         configured_width=width,
         configured_height=height,
         cec_tv_control=parse_bool(s.get("cec_tv_control"), True),
+        developing_thumbnail=parse_cwd(s.get("developing_thumbnail")),
     )
     games: list[GameEntry] = []
     for g in raw.get("games", []):

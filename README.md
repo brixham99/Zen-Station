@@ -141,10 +141,23 @@ than a handful of tiles.
 
 ### Native games and the Developing section
 
-Experimental titles from another studio use `"kind": "native"` and sit in a
-**Developing** group after the main games (before Power off). They are launched
-as a command, not with Python; the updater only `git pull`s if `"repo"` is set,
-and never runs pip or a setup script.
+Experimental titles from another studio use `"kind": "native"` and
+`"section": "developing"`. They are not listed on the home row. When at least
+one is present, a single **Developing** tile appears after the main games
+(before Power off). Press **A / Cross / Enter** to open a sub-menu of those
+titles; **B / Circle / Esc** returns to the home screen with Developing still
+selected. After a game quits, the launcher comes back to that sub-menu.
+
+They are launched as a command, not with Python; the updater only `git pull`s
+if `"repo"` is set, and never runs pip or a setup script. Press **Y** in the
+sub-menu to update the selected title, the same as on the home screen. If there
+are no developing entries, the Developing tile is hidden.
+
+The folder tile’s artwork comes from `settings.developing_thumbnail` in
+`games.json` (a path; `~` is expanded). The usual value is
+`~/modern-game-studio/shots/developing-tile.png`. If that file is missing, the
+launcher builds a stacked collage from the developing games’ thumbnails
+instead. A small **DEV** badge is drawn on the tile in either case.
 
 ```json
 {

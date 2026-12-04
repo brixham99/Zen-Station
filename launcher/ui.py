@@ -10,7 +10,7 @@ from .backdrop import build_backdrop
 from .config import Config, GameEntry
 from .controllers import PadHints, format_hints
 from .launch import kodi_available, native_available
-from .thumbnails import load_tile, name_card
+from .thumbnails import developing_tile_image, load_tile, load_tile_image, name_card
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 OPTICA_LOGO = ASSETS / "optica.png"
@@ -22,6 +22,7 @@ POWER_ID = "__power__"
 SHUTDOWN_ID = "__shutdown__"
 EXIT_ID = "__exit__"
 LAUNCHER_UPDATE_ID = "__launcher_update__"
+DEVELOPING_ID = "__developing__"
 
 # Fixed baseline for title labels (so selected scale doesn't shift text)
 NAME_Y_OFFSET = 18
@@ -31,7 +32,7 @@ NAME_Y_OFFSET = 18
 class Tile:
     id: str
     name: str
-    kind: str  # game | native | tv | action
+    kind: str  # game | native | tv | action | folder
     entry: GameEntry | None = None
     image: pygame.Surface | None = None
     enabled: bool = True
@@ -45,6 +46,8 @@ class Tile:
 class UIState:
     selected: int = 0
     scroll_x: float = 0.0
+    menu: str = "main"  # main | developing
+    main_selected: int = 0  # home-row index remembered while in the sub-menu
     confirm_power: bool = False
     confirm_shutdown: bool = False
     message: str = ""
@@ -83,6 +86,8 @@ class HomeScreen:
         self._font_badge = pygame.font.SysFont("dejavusans", self._s(16), bold=True)
         self._font_hint = pygame.font.SysFont("dejavusans", self._s(22))
         self._logo = self._load_logo()
+        self.main_tiles: list[Tile] = []
+        self.dev_tiles: list[Tile] = []
         self.reload_tiles()
 
     def _s(self, n: float) -> int:
@@ -113,9 +118,9 @@ class HomeScreen:
     def reload_tiles(self, update_flags: dict[str, bool] | None = None) -> None:
         update_flags = update_flags or {}
         games_dir = self.config.settings.games_dir
-        tiles: list[Tile] = []
+        prev_id = self.current().id if self.tiles else None
 
-        def add_game_tile(g: GameEntry) -> None:
+        def add_game_tile(g: GameEntry) -> Tile:
             img = load_tile(g, games_dir, size=(self.tile_w, self.tile_h), font_size=self._s(36))
             if g.kind == "native":
                 enabled = native_available(g)
@@ -123,21 +128,19 @@ class HomeScreen:
             else:
                 enabled = True
                 kind = "game"
-            tiles.append(
-                Tile(
-                    id=g.id,
-                    name=g.name,
-                    kind=kind,
-                    entry=g,
-                    image=img,
-                    enabled=enabled,
-                    section=g.section or "main",
-                    update_available=bool(update_flags.get(g.id))
-                    or g.id in self.state.fake_updates,
-                )
+            return Tile(
+                id=g.id,
+                name=g.name,
+                kind=kind,
+                entry=g,
+                image=img,
+                enabled=enabled,
+                section=g.section or "main",
+                update_available=bool(update_flags.get(g.id))
+                or g.id in self.state.fake_updates,
             )
 
-        # Main games first, then the Developing group, then any other sections.
+        # Main games on the home row; developing titles live in a sub-menu.
         main = [g for g in self.config.games if (g.section or "main") == "main"]
         developing = [g for g in self.config.games if g.section == "developing"]
         other = [
@@ -145,12 +148,37 @@ class HomeScreen:
             for g in self.config.games
             if (g.section or "main") not in {"main", "developing"}
         ]
+        self.dev_tiles = [add_game_tile(g) for g in developing]
+
+        tiles: list[Tile] = []
         for g in main:
-            add_game_tile(g)
-        for g in developing:
-            add_game_tile(g)
+            tiles.append(add_game_tile(g))
+        if self.dev_tiles:
+            thumbs = [
+                img
+                for img in (
+                    load_tile_image(g, games_dir, size=(self.tile_w, self.tile_h))
+                    for g in developing
+                )
+                if img is not None
+            ]
+            tiles.append(
+                Tile(
+                    id=DEVELOPING_ID,
+                    name="Developing",
+                    kind="folder",
+                    image=developing_tile_image(
+                        self.config.settings.developing_thumbnail,
+                        thumbs,
+                        size=(self.tile_w, self.tile_h),
+                    ),
+                    enabled=True,
+                    section="developing",
+                    update_available=any(t.update_available for t in self.dev_tiles),
+                )
+            )
         for g in other:
-            add_game_tile(g)
+            tiles.append(add_game_tile(g))
         if self.config.settings.include_system_tiles:
             if self.config.settings.show_tv_tile:
                 # TV / Kodi
@@ -188,21 +216,33 @@ class HomeScreen:
                     enabled=True,
                 )
             )
-        self.tiles = tiles
+        self.main_tiles = tiles
+        if self.state.menu == "developing" and self.dev_tiles:
+            self.tiles = self.dev_tiles
+        else:
+            self.state.menu = "main"
+            self.tiles = self.main_tiles
+        if prev_id:
+            ids = [t.id for t in self.tiles]
+            if prev_id in ids:
+                self.state.selected = ids.index(prev_id)
         if self.state.selected >= len(self.tiles):
             self.state.selected = max(0, len(self.tiles) - 1)
         self._ensure_visible()
 
     def set_update_flags(self, flags: dict[str, bool], updated: set[str] | None = None) -> None:
         updated = updated or set()
-        for t in self.tiles:
+        for t in (*self.main_tiles, *self.dev_tiles):
             if t.kind in {"game", "native"}:
                 t.update_available = bool(flags.get(t.id)) or t.id in self.state.fake_updates
                 t.just_updated = (t.id in updated) and not t.update_available
+        folder = next((t for t in self.main_tiles if t.id == DEVELOPING_ID), None)
+        if folder:
+            folder.update_available = any(t.update_available for t in self.dev_tiles)
 
     def mark_up_to_date(self, tile_id: str, seconds: float = 2.5) -> None:
         until = self.clock_fn() / 1000.0 + seconds
-        for t in self.tiles:
+        for t in (*self.main_tiles, *self.dev_tiles):
             if t.id == tile_id:
                 t.up_to_date_until = until
 
@@ -219,6 +259,37 @@ class HomeScreen:
         if not self.tiles:
             return None
         return self.tiles[self.state.selected]
+
+    def in_developing_menu(self) -> bool:
+        return self.state.menu == "developing"
+
+    def enter_developing(self) -> bool:
+        """Open the Developing sub-menu. Returns False if it is empty."""
+        if not self.dev_tiles:
+            return False
+        if self.state.menu != "developing":
+            self.state.main_selected = self.state.selected
+        self.state.menu = "developing"
+        self.tiles = self.dev_tiles
+        self.state.selected = 0
+        self._ensure_visible()
+        return True
+
+    def leave_developing(self) -> bool:
+        """Return to the home row with the Developing tile selected."""
+        if self.state.menu != "developing":
+            return False
+        self.state.menu = "main"
+        self.tiles = self.main_tiles
+        idx = next((i for i, t in enumerate(self.main_tiles) if t.id == DEVELOPING_ID), None)
+        if idx is not None:
+            self.state.selected = idx
+        elif self.main_tiles:
+            self.state.selected = min(self.state.main_selected, len(self.main_tiles) - 1)
+        else:
+            self.state.selected = 0
+        self._ensure_visible()
+        return True
 
     def flash(self, msg: str, seconds: float = 2.5) -> None:
         self.state.message = msg
@@ -397,31 +468,29 @@ class HomeScreen:
         screen.blit(chip, br.topleft)
 
     def _draw_section_labels(self, screen: pygame.Surface, base_y: int) -> None:
-        """A 'Developing' heading above that group, tracking the row as it scrolls."""
-        idxs = [i for i, t in enumerate(self.tiles) if t.section == "developing"]
-        if not idxs:
+        """A 'Developing' page heading when that sub-menu is open."""
+        if self.state.menu != "developing":
             return
-        left = self._tile_x(idxs[0])
-        right = self._tile_x(idxs[-1]) + self.tile_w
-        # Leave room above a selected tile that grows upward
         grow = int(self.tile_h * (self.TILE_SCALE_SEL - 1.0) / 2) + self._s(8)
-        margin = self.side_margin
-        vis_left = max(left, margin)
-        vis_right = min(right, self.w - margin)
-        if vis_right - vis_left < self._s(24):
-            return
-        text = self._font_small.render("Developing", True, (210, 180, 120))
-        x = int(vis_left)
-        y = base_y - grow - text.get_height() - self._s(6)
+        text = self._font_name.render("Developing", True, (210, 180, 120))
+        y = base_y - grow - text.get_height() - self._s(10)
         if y < self._s(150):
             y = base_y - grow - text.get_height() - self._s(4)
+        x = (self.w - text.get_width()) // 2
         screen.blit(text, (x, y))
-        # A short gold rule to the right of the word, through the visible group.
-        line_x = x + text.get_width() + self._s(12)
-        line_r = int(vis_right)
-        if line_r - line_x >= self._s(16):
-            ly = y + text.get_height() // 2
-            pygame.draw.line(screen, (210, 180, 120), (line_x, ly), (line_r, ly), self._s(1))
+        gap = self._s(16)
+        ly = y + text.get_height() // 2
+        left_r = x - gap
+        if left_r - self.side_margin >= self._s(16):
+            pygame.draw.line(
+                screen, (210, 180, 120), (self.side_margin, ly), (left_r, ly), self._s(1)
+            )
+        right_l = x + text.get_width() + gap
+        right_r = self.w - self.side_margin
+        if right_r - right_l >= self._s(16):
+            pygame.draw.line(
+                screen, (210, 180, 120), (right_l, ly), (right_r, ly), self._s(1)
+            )
 
     def _draw_scroll_hint(self, screen: pygame.Surface, dot_y: int) -> None:
         n = len(self.tiles)

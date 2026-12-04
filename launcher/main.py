@@ -21,7 +21,7 @@ from .controllers import (
     ControllerHub,
 )
 from .launch import launch_game, launch_kodi, launch_native, power_off, tv_standby, tv_wake
-from .ui import EXIT_ID, POWER_ID, SHUTDOWN_ID, TV_ID, HomeScreen
+from .ui import DEVELOPING_ID, EXIT_ID, POWER_ID, SHUTDOWN_ID, TV_ID, HomeScreen
 
 QUIT_HOLD_S = 1.5  # seconds Q must be held on the launcher to exit
 RESTART_HOLD_S = 1.0  # seconds X + B must be held together to update and restart
@@ -41,6 +41,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--once", action="store_true", help="Draw one frame and exit (selftest)")
     p.add_argument("--screenshot", type=Path, default=None, help="Save a PNG and exit")
     p.add_argument("--select", type=int, default=None, help="Select tile index before shot")
+    p.add_argument("--menu", choices=("main", "developing"), default="main",
+                   help="Which menu to show (for screenshots / selftest)")
     p.add_argument("--fake-update", action="append", default=[], help="Mark game id as having an update")
     p.add_argument("--confirm-power", action="store_true", help="Show power-off confirm (for shots)")
     p.add_argument("--no-updates", action="store_true", help="Skip background git checks")
@@ -84,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
 
         threading.Thread(target=boot, name="gb-boot", daemon=True).start()
 
+    if args.menu == "developing":
+        ui.enter_developing()
     if args.select is not None:
         ui.state.selected = max(0, min(args.select, len(ui.tiles) - 1))
         ui._ensure_visible()
@@ -238,8 +242,9 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
         ui.move(1)
         sfx.play("move")
     elif act == ACT_BACK:
-        # ignore on home
-        pass
+        if ui.leave_developing():
+            sfx.play("back")
+        # ignore on the home row
     elif act == ACT_UPDATE:
         tile = ui.current()
         if not tile:
@@ -275,6 +280,9 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
         elif tile.id == TV_ID:
             sfx.play("error")
             ui.flash("Nothing to update for TV")
+        elif tile.kind == "folder":
+            sfx.play("error")
+            ui.flash("Open Developing to update a game")
         else:
             # Try launcher self-update when on an action tile with Y
             sfx.play("update_start")
@@ -317,6 +325,10 @@ def _handle_action(act: str, ui: HomeScreen, updates: UpdateService, hub: Contro
         if tile.id == TV_ID:
             sfx.play("launch")
             return "tv"
+        if tile.id == DEVELOPING_ID:
+            sfx.play("select")
+            ui.enter_developing()
+            return None
         if tile.kind in {"game", "native"} and tile.entry:
             sfx.play("launch")
             return (tile.kind, tile.entry)
